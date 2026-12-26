@@ -1,0 +1,65 @@
+name: build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENC_PASS: ${{ secrets.ENC_PASS }}
+        run: |
+          gh release download src --repo "$GITHUB_REPOSITORY" --pattern quiet_bundle.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in quiet_bundle.enc -out bundle.zip -pass env:ENC_PASS
+          python -m zipfile -e bundle.zip .
+          rm quiet_bundle.enc bundle.zip
+
+      - name: Tools
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" "ndk;27.1.12297006" "build-tools;35.0.0" "platforms;android-36" > /dev/null
+          pip install -q -r revo_bundle/base/requirements.txt
+
+      - name: Build
+        run: |
+          python revo_bundle/revo/build_revo.py > build.log
+
+      - name: Encrypt results
+        if: always()
+        env:
+          ENC_PASS: ${{ secrets.ENC_PASS }}
+        run: |
+          mkdir -p result
+          if [ -f build.log ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in build.log -out result/build.log.enc -pass env:ENC_PASS
+          fi
+          if [ -f revo_bundle/out/Revo.apk ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in revo_bundle/out/Revo.apk -out result/Revo.apk.enc -pass env:ENC_PASS
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result
+          path: result/
+          retention-days: 3

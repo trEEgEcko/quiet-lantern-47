@@ -33,14 +33,20 @@ jobs:
           python -m zipfile -e bundle.zip .
           rm quiet_bundle.enc bundle.zip
 
+      # The runner's own SDK resolves to "Program Files (x86)", and ndk-build
+      # cannot handle spaces, so install a private SDK in a space-free folder.
       - name: Tools
         run: |
           SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat"
-          yes | "$SM" --licenses > /dev/null || true
-          "$SM" "ndk;27.1.12297006" "build-tools;35.0.0" "platforms;android-36" > /dev/null
+          mkdir -p /c/revosdk
+          yes | "$SM" --sdk_root=C:/revosdk --licenses > /dev/null || true
+          "$SM" --sdk_root=C:/revosdk "ndk;27.1.12297006" "build-tools;35.0.0" "platforms;android-36" > /dev/null
+          test -f /c/revosdk/ndk/27.1.12297006/ndk-build.cmd
           pip install -q -r revo_bundle/base/requirements.txt
 
       - name: Build
+        env:
+          ANDROID_HOME: C:/revosdk
         run: |
           python revo_bundle/revo/build_revo.py > build.log
 
